@@ -1,0 +1,60 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.6">
+  <model name="lep_span">
+    <static>true</static>
+    <link name="conductors">
+      <visual name="wire_1">
+        <pose>0.6 0.5 1.05 0 1.57079632679 1.57079632679</pose>
+        <geometry>
+          <cylinder>
+            <length>1</length>
+            <radius>0.004</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.13 0.15 0.17 1</ambient>
+          <diffuse>0.13 0.15 0.17 1</diffuse>
+        </material>
+      </visual>
+      <visual name="wire_2">
+        <pose>-0.6 0.5 1.05 0 1.57079632679 1.57079632679</pose>
+        <geometry>
+          <cylinder>
+            <length>1</length>
+            <radius>0.004</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.13 0.15 0.17 1</ambient>
+          <diffuse>0.13 0.15 0.17 1</diffuse>
+        </material>
+      </visual>
+      <visual name="wire_3">
+        <pose>-0.6 0.5 0.75 0 1.57079632679 1.57079632679</pose>
+        <geometry>
+          <cylinder>
+            <length>1</length>
+            <radius>0.004</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.13 0.15 0.17 1</ambient>
+          <diffuse>0.13 0.15 0.17 1</diffuse>
+        </material>
+      </visual>
+      <visual name="wire_4">
+        <pose>0.6 0.5 0.75 0 1.57079632679 1.57079632679</pose>
+        <geometry>
+          <cylinder>
+            <length>1</length>
+            <radius>0.004</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.13 0.15 0.17 1</ambient>
+          <diffuse>0.13 0.15 0.17 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>
