@@ -1,0 +1,90 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.6">
+  <model name="lep_tower">
+    <static>true</static>
+    <link name="structure">
+      <visual name="lattice_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/lattice.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.64 0.69 0.73 1</ambient>
+          <diffuse>0.64 0.69 0.73 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <collision name="lattice_collision">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/lattice.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name="joints_and_feet_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/joints_and_feet.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.43 0.47 0.52 1</ambient>
+          <diffuse>0.43 0.47 0.52 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <collision name="joints_and_feet_collision">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/joints_and_feet.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name="sign_back_and_edges_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/sign_back_and_edges.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.41 0.44 0.47 1</ambient>
+          <diffuse>0.41 0.44 0.47 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <visual name="sign_front_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/sign_front.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.018 0.075 0.98 1</ambient>
+          <diffuse>0.018 0.075 0.98 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <collision name="sign">
+        <pose>0 -0.246 0.6 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.2 0.009 0.2</size>
+          </box>
+        </geometry>
+      </collision>
+      <visual name="bolts_and_mounts_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_tower/meshes/bolts_and_mounts.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.34 0.38 0.42 1</ambient>
+          <diffuse>0.34 0.38 0.42 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>
