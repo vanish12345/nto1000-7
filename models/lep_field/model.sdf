@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.6">
+  <model name="lep_field">
+    <static>true</static>
+    <link name="structure">
+      <visual name="marker_ink_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_field/meshes/markers.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.009 0.009 0.009 1</ambient>
+          <diffuse>0.009 0.009 0.009 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <visual name="marker_paper_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_field/meshes/white_cells.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.93 0.93 0.93 1</ambient>
+          <diffuse>0.93 0.93 0.93 1</diffuse>
+        </material>
+      </visual>
+      <collision name="floor_collision">
+        <pose>0 0 -.01 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>12.6 12.6 0.02</size>
+          </box>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>
