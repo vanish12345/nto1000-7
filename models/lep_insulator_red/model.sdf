@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.6">
+  <model name="lep_insulator_red">
+    <static>true</static>
+    <link name="structure">
+      <visual name="ceramic_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_insulator_black/meshes/ceramic.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.84 0.032 0.023 1</ambient>
+          <diffuse>0.84 0.032 0.023 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <visual name="fittings_visual">
+        <geometry>
+          <mesh>
+            <uri>model://lep_insulator_black/meshes/fittings.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.58 0.60 0.63 1</ambient>
+          <diffuse>0.58 0.60 0.63 1</diffuse>
+          <specular>0.24 0.24 0.24 1</specular>
+        </material>
+      </visual>
+      <collision name="body">
+        <pose>0 0 -0.075 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.05</radius>
+            <length>0.15</length>
+          </cylinder>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>
