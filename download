@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Generated worlds and flight results
+/runs/
+/run-*/
+/check/
+*.bag
+*.db3
+*.mcap
+*.log
+*.mp4
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~

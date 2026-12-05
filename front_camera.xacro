@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<robot name="clover" xmlns:xacro="http://ros.org/wiki/xacro">
+  <xacro:include filename="$(find clover_description)/urdf/clover/clover4.xacro"/>
+  <xacro:rpi_cam name="front_camera" parent="base_link"
+                 x="0.10" y="0" z="-0.025" roll="0" pitch="0" yaw="0"
+                 width="640" height="480" rate="20" do_throttling="false"/>
+</robot>
