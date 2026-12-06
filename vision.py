@@ -1,6 +1,7 @@
 """Измерения по камерам учебного макета. Все размеры в метрах."""
 import math
 from collections import Counter
+from itertools import combinations
 
 import numpy as np
 from scipy import ndimage
@@ -96,33 +97,125 @@ def masks(bgr):
 
 class Survey:
     def __init__(self):
-        self.towers=[]
+        self.tracks = []
+        self.towers = []
+        self.locked = False
+        self.keyframes = []
+
+    def add_sign(self, xy, n, eye):
+        # The model has at least 1 m between tower centres. Keep hypotheses
+        # until the complete line is confirmed instead of filling three IDs.
+        if self.locked or np.any(abs(xy) > 6.05):
+            return
+        matches = [t for t in self.tracks
+                   if np.linalg.norm(t['xy'] - xy) < .55 and t['n'] @ n > .65]
+        if matches:
+            tower = min(matches, key=lambda t: np.linalg.norm(t['xy'] - xy))
+        else:
+            tower = {'xy': xy.copy(), 'n': n.copy(), 'samples': [], 'views': []}
+            self.tracks.append(tower)
+        # Multiple frames from one position do not constitute independent views.
+        groups = tower['views']
+        group = next((g for g in groups if np.linalg.norm(g['eye'] - eye) < .45), None)
+        if group is None:
+            group = {'eye': eye.copy(), 'samples': []}
+            groups.append(group)
+        group['samples'] = (group['samples'] + [(xy, n)])[-12:]
+        tower['samples'] = (tower['samples'] + [(xy, n)])[-60:]
+        pts = [np.median([p for p, _ in g['samples']], axis=0) for g in groups]
+        dirs = [np.mean([d for _, d in g['samples']], axis=0) for g in groups]
+        tower['xy'] = np.median(pts, axis=0)
+        direction = np.mean(dirs, axis=0)
+        tower['n'] = direction / np.linalg.norm(direction)
+
+    def best_towers(self, independent=True):
+        pool = [t for t in self.tracks if len(t['samples']) >= 2 and
+                (not independent or len(t['views']) >= 2)]
+        # All towers are collinear, have the same front direction and span
+        # 5–10 m. These are constraints from the task, not generated positions.
+        for count in (3, 2, 1):
+            best, best_score = [], -float('inf')
+            for group in combinations(pool, count):
+                normal = np.mean([t['n'] for t in group], axis=0)
+                norm = np.linalg.norm(normal)
+                if norm < .85:
+                    continue
+                normal /= norm
+                xy = np.array([t['xy'] for t in group])
+                if count > 1:
+                    # Estimate the line from positions; the sign angle alone
+                    # can be noisy when the plate is only a few pixels wide.
+                    order = np.argsort(xy @ normal)
+                    axis = xy[order[-1]] - xy[order[0]]
+                    if np.linalg.norm(axis) < .80:
+                        continue
+                    normal = axis / np.linalg.norm(axis)
+                if any(t['n'] @ normal < .85 for t in group):
+                    continue
+                along = np.sort(xy @ normal)
+                across = xy @ np.array([-normal[1], normal[0]])
+                span = along[-1] - along[0]
+                if count > 1:
+                    if min(np.diff(along)) < .80 or span > 10.4 or np.ptp(across) > .40:
+                        continue
+                    if count == 3 and span < 4.65:
+                        continue
+                score = sum(min(6, len(t['views'])) + .08 * min(25, len(t['samples']))
+                            for t in group) - 4 * np.ptp(across)
+                if score > best_score:
+                    best, best_score = list(group), score
+            if best:
+                return best
+        return []
+
+    def finalize(self):
+        # Prefer a complete line, even if a boundary tower has only one view.
+        strong = self.best_towers()
+        weak = self.best_towers(independent=False)
+        selected = weak if len(weak) > len(strong) else strong
+        if selected:
+            normal = np.mean([t['n'] for t in selected], axis=0)
+            self.towers = sorted(selected, key=lambda t: -t['xy'] @ normal)
+            if len(self.towers) > 1:
+                axis = self.towers[0]['xy'] - self.towers[-1]['xy']
+                axis /= np.linalg.norm(axis)
+                for t in self.towers:
+                    t['n'] = axis.copy()
+        for i, t in enumerate(self.towers, 1):
+            t['id'] = i
+            t['votes'] = [Counter() for _ in SLOTS]
+        self.locked = True
+        # Reuse search images with the final geometry, so already observed
+        # insulators do not require a separate flight.
+        for camera, K, shape, packed in self.keyframes:
+            colors = {name: np.unpackbits(data)[:shape[0]*shape[1]].reshape(shape).astype(bool)
+                      for name, data in packed.items()}
+            self.vote(colors, camera, K, shape)
+        self.keyframes.clear()
+        return self.towers
 
     def observe(self,bgr,camera,K):
         blue,colors=masks(bgr)
-        for quad in corners(blue):
-            found=read_sign(quad,camera,K)
-            if found is None:
-                continue
-            xy,n=found
-            if np.any(abs(xy)>6.05):
-                continue
-            tower=next((t for t in self.towers if np.linalg.norm(t['xy']-xy)<.45),None)
-            if tower is None:
-                if len(self.towers)>=3:
-                    continue
-                tower={'id':len(self.towers)+1,'xy':xy,'n':n,'samples':[],
-                       'votes':[Counter() for _ in SLOTS]}
-                self.towers.append(tower)
-            if np.dot(tower['n'],n)<.4:
-                continue
-            tower['samples']=(tower['samples']+[(xy,n)])[-30:]
-            pts,dirs=zip(*tower['samples'])
-            tower['xy']=np.median(pts,axis=0)
-            n=np.mean(dirs,axis=0)
-            tower['n']=n/np.linalg.norm(n)
+        if not self.locked:
+            seen = False
+            for quad in corners(blue):
+                found = read_sign(quad, camera, K)
+                if found is not None:
+                    self.add_sign(*found, camera[0][:2])
+                    seen = True
+            if seen:
+                # Keep at most three frames from a similar camera pose.
+                nearby = sum(np.linalg.norm(camera[0] - c[0]) < .55 and
+                             camera[1][:,2] @ c[1][:,2] > .94
+                             for c, _, _, _ in self.keyframes)
+                if nearby < 3 and len(self.keyframes) < 90:
+                    self.keyframes.append((camera, K, blue.shape,
+                                           {name: np.packbits(mask) for name, mask in colors.items()}))
+            return
+        self.vote(colors, camera, K, bgr.shape[:2])
 
-        h,w=bgr.shape[:2]
+    def vote(self, colors, camera, K, shape):
+        h,w=shape
         candidates=[]
         for t in self.towers:
             xy,n=t['xy'],t['n']

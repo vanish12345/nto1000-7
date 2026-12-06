@@ -89,7 +89,7 @@ def classic_launch(folder, bundled, query):
         pkg="tf2_ros",
         type="static_transform_publisher",
         name="front_camera_frame",
-        args="0.10 0 -0.025 -0.5 0.5 -0.5 0.5 base_link front_camera_optical",
+        args="0.10 0 -0.025 -0.612372436 0.612372436 -0.353553391 0.353553391 base_link front_camera_optical",
     )
     path = folder / "simulator.launch"
     write_xml(launch, path)
