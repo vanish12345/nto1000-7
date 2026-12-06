@@ -107,21 +107,13 @@ class Survey:
             xy,n=found
             if np.any(abs(xy)>6.05):
                 continue
-            # Соседние реальные опоры разделены минимум одним метром.
-            tower=min(self.towers, key=lambda t: np.linalg.norm(t['xy']-xy), default=None)
-            if tower is not None and np.linalg.norm(tower['xy']-xy)>=.65:
-                tower=None
+            tower=next((t for t in self.towers if np.linalg.norm(t['xy']-xy)<.45),None)
             if tower is None:
                 if len(self.towers)>=3:
-                    # Неподтверждённая табличка не должна занимать место третьей опоры.
-                    tower=next((t for t in self.towers if len(t['samples'])<2),None)
-                    if tower is None:
-                        continue
-                    tower.update(xy=xy,n=n,samples=[],votes=[Counter() for _ in SLOTS])
-                else:
-                    tower={'id':len(self.towers)+1,'xy':xy,'n':n,'samples':[],
-                           'votes':[Counter() for _ in SLOTS]}
-                    self.towers.append(tower)
+                    continue
+                tower={'id':len(self.towers)+1,'xy':xy,'n':n,'samples':[],
+                       'votes':[Counter() for _ in SLOTS]}
+                self.towers.append(tower)
             if np.dot(tower['n'],n)<.4:
                 continue
             tower['samples']=(tower['samples']+[(xy,n)])[-30:]
