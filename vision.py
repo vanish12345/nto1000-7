@@ -5,7 +5,8 @@ from collections import Counter
 import numpy as np
 from scipy import ndimage
 from scipy.optimize import least_squares
-from scipy.spatial import ConvexHull, QhullError
+from scipy.spatial import ConvexHull
+from scipy.spatial.qhull import QhullError
 
 COLORS = {'black': 'исправен', 'brown': 'износ', 'red': 'дефект'}
 # При взгляде на табличку: правая верхняя, левая верхняя, левая нижняя, правая нижняя.
