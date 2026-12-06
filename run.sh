@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -eo pipefail
-# Apply only to this run, including the ROS / Gazebo Python subprocesses.
 export PYTHONIOENCODING=utf-8
 export PYTHONUTF8=1
 root="$(cd "$(dirname "$0")" && pwd)"
@@ -21,11 +20,9 @@ case "${1:-}" in
   --ros1|--ros2) backend="${1#--}"; shift ;;
   *) backend=auto ;;
 esac
-# The preconfigured VM and the dev container may start non-interactive shells
-# without the overlay sourced. Respect an already active matching workspace.
-if [[ "$backend" != ros1 && "${ROS_VERSION:-}" != 1 && -r "$HOME/clover2-dev/install/setup.bash" ]]; then
+if [[ "$backend" != ros1 && -z "${ROS_VERSION:-}" && -r "$HOME/clover2-dev/install/setup.bash" ]]; then
   source "$HOME/clover2-dev/install/setup.bash"
-elif [[ "$backend" != ros2 && "${ROS_VERSION:-}" != 2 && -r "$HOME/catkin_ws/devel/setup.bash" ]]; then
+elif [[ "$backend" != ros2 && -z "${ROS_VERSION:-}" && -r "$HOME/catkin_ws/devel/setup.bash" ]]; then
   source "$HOME/catkin_ws/devel/setup.bash"
 fi
 if [[ "${1:-}" != "--field-only" && "$backend" == auto ]] && ! command -v ros2 >/dev/null && ! command -v roslaunch >/dev/null && command -v gazebo >/dev/null; then

@@ -26,6 +26,16 @@
           <diffuse>0.93 0.93 0.93 1</diffuse>
         </material>
       </visual>
+      <visual name="floor">
+        <pose>0 0 -0.011 0 0 0</pose>
+        <geometry>
+          <box><size>12.6 12.6 0.02</size></box>
+        </geometry>
+        <material>
+          <ambient>0.70 0.70 0.70 1</ambient>
+          <diffuse>0.70 0.70 0.70 1</diffuse>
+        </material>
+      </visual>
       <collision name="floor_collision">
         <pose>0 0 -.01 0 0 0</pose>
         <geometry>

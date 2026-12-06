@@ -1,10 +1,8 @@
-# Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 
-# Generated worlds and flight results
 /runs/
 /run-*/
 /check/
@@ -14,7 +12,6 @@ venv/
 *.log
 *.mp4
 
-# Local editor and OS files
 .vscode/
 .idea/
 .DS_Store

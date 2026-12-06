@@ -1,78 +1,205 @@
 <!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Обследование ЛЭП</title>
-<style>
-*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#f4f6f7;color:#182a33;margin:0}main{max-width:1160px;margin:auto;padding:20px}h1{font-size:26px;margin:0 0 16px}h2{font-size:18px;margin:0 0 12px}button{font:inherit;font-weight:600;padding:9px 16px;border:1px solid #718189;border-radius:6px;background:white;cursor:pointer}button:disabled{opacity:.42;cursor:default}#start{background:#166a47;color:white}#kill{background:#a7262b;color:white}nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}#status{padding-left:6px}.layout{display:grid;grid-template-columns:1.05fr 1fr;gap:14px}section{padding:14px;background:white;border-radius:8px}svg{width:100%;height:auto;display:block}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 4px;border-bottom:1px solid #e1e6e8}th{color:#405964}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}#key{font-size:13px;color:#42555b}#groups p{font-size:14px;margin:6px 0}.slot{white-space:nowrap;display:inline-block;margin-right:8px}@media(max-width:750px){.layout{grid-template-columns:1fr}main{padding:10px}}
-</style>
-<main><h1>Обследование ЛЭП</h1>
-<nav><button id="start">Старт</button><button id="stop" disabled>Стоп</button><button id="kill" disabled>Kill switch</button><span id="status" role="status">Подключение…</span></nav>
-<div class="layout"><section><h2>Карта aruco_map</h2><svg id="map" viewBox="0 0 520 520" aria-label="Карта опор и проводов, координаты в метрах"></svg><p id="key">Чёрно-белые квадраты — метки ArUco (ID при наведении). Линии — провода в проекции сверху. Верхний и нижний ярусы совпадают в проекции.</p><div id="groups"></div></section>
-<section><h2>Обнаруженные изоляторы · <span id="count">0</span>/12</h2><table><thead><tr><th>Опора</th><th>x, м</th><th>y, м</th><th>№</th><th>Цвет</th><th>Состояние</th></tr></thead><tbody id="results"></tbody></table></section></div></main>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Обследование ЛЭП</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { font: 16px "Inter", system-ui, sans-serif; color: #23332e; background: #f5f6f2 }
+    body { margin: 0 }
+    main { max-width: 1260px; margin: auto; padding: 32px clamp(16px, 4vw, 48px) }
+    h1 { margin: 0 0 18px; font-size: clamp(24px, 4vw, 34px); font-weight: 650 }
+    h2 { margin: 0; font-size: 19px }
+    header, article { border-bottom: 1px solid #cdd4ce }
+    header { padding-bottom: 20px; margin-bottom: 20px }
+    .controls, .heading, .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+    .heading { justify-content: space-between; padding-bottom: 16px }
+    .controls output { margin-left: 6px }
+    button { font: inherit; padding: 8px 16px; border: 1px solid #97a69c; background: white; border-radius: 5px; cursor: pointer }
+    #start { background: #275b44; color: white; border-color: #275b44 }
+    #kill { border-color: #af5a4e; color: #8f3029 }
+    button:disabled { opacity: .48; cursor: default }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start }
+    article { min-width: 0; border: 1px solid #d5dad3; border-radius: 7px; background: white; padding: clamp(12px, 2vw, 20px) }
+    #map { display: block; width: 100%; background: #f7f8f4; border: 1px solid #dde2da }
+    svg text { fill: #344a40; font-size: 12px }
+    svg .number { fill: white; font-size: 10px; text-anchor: middle; font-weight: 700 }
+    svg .tower { font-weight: bold; stroke: white; stroke-width: 3px; paint-order: stroke }
+    .legend { margin-top: 12px; gap: 16px }
+    .legend, .unit, output, th, .empty { color: #506158; font-size: 14px }
+    i { display: inline-block; vertical-align: middle; margin-right: 5px; width: 9px; height: 9px; border-radius: 50% }
+    .scroll { overflow-x: auto }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums }
+    td, th { text-align: left; padding: 10px 6px; border-bottom: 1px solid #e6e9e3; white-space: nowrap }
+    th { font-weight: 550; background: #f5f6f2 }
+    .empty { text-align: center; padding: 24px 4px }
+    @media (max-width: 820px) { .layout { grid-template-columns: 1fr } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Обследование ЛЭП</h1>
+    <div class="controls">
+      <button id="start" disabled>Старт</button>
+      <button id="stop" disabled>Стоп</button>
+      <button id="kill" disabled>Kill switch</button>
+      <output id="status">Подключение…</output>
+    </div>
+  </header>
+  <div class="layout">
+    <article>
+      <div class="heading"><h2>Карта поля</h2><span class="unit">aruco_map · метры</span></div>
+      <svg id="map" viewBox="0 0 500 500" role="img" aria-label="Карта ArUco, провода и найденные опоры">
+        <g id="markers"></g>
+        <path d="M22 250H480 M250 478V20" stroke="#93a399" fill="none"/>
+        <g><text x="255" y="265">0</text><text x="471" y="242">x</text><text x="258" y="20">y</text>
+           <text x="27" y="265">−6</text><text x="466" y="265">6</text>
+           <text x="258" y="36">6</text><text x="258" y="472">−6</text></g>
+        <g id="wires"></g><g id="towers"></g>
+      </svg>
+      <div id="legend" class="legend"></div>
+    </article>
+    <article>
+      <div class="heading"><h2>Изоляторы</h2><output id="count">0 из 12</output></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Опора</th><th>x, м</th><th>y, м</th><th>№</th><th>Цвет</th><th>Состояние</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table></div>
+    </article>
+  </div>
+</main>
 <script>
-const $=id=>document.getElementById(id);
-const colors={red:'#c73331',brown:'#864724',black:'#222729'}, names={red:'красный',brown:'коричневый',black:'чёрный'};
-// Original DICT_4X4_1000 patterns, keyed by bundled map coordinates.
-const arucoPatterns={"-6,-6":[0,"000000010110001010000110000100000000"],"-4.5,-6":[1,"000000000000011110010010010100000000"],"-3,-6":[2,"000000000110000110000100011010000000"],"-1.5,-6":[3,"000000010010010010001000001100000000"],"0,-6":[4,"000000001010001000010010011100000000"],"1.5,-6":[5,"000000001110010010011000011010000000"],"3,-6":[6,"000000010010011100000100011100000000"],"4.5,-6":[7,"000000011000001000011110000100000000"],"6,-6":[8,"000000011110011100011010010100000000"],"-6,-4.5":[9,"000000011000011110001010001100000000"],"-4.5,-4.5":[10,"000000011110010010010010000010000000"],"-3,-4.5":[11,"000000000010000010010100001110000000"],"-1.5,-4.5":[12,"000000000000011100010110001110000000"],"0,-4.5":[13,"000000000100010100000000011110000000"],"1.5,-4.5":[14,"000000000100001000010110000010000000"],"3,-4.5":[15,"000000000100001100000110011100000000"],"4.5,-4.5":[16,"000000001000001100001100001010000000"],"6,-4.5":[17,"000000001100001100000000000000000000"],"-6,-3":[18,"000000001100011000001010011100000000"],"-4.5,-3":[19,"000000001110001100010100011110000000"],"-3,-3":[20,"000000010000001100010000010110000000"],"-1.5,-3":[21,"000000010110000000000100010110000000"],"0,-3":[22,"000000011000011000011010001010000000"],"1.5,-3":[23,"000000011010011010010000000100000000"],"3,-3":[24,"000000011110011100001000001110000000"],"4.5,-3":[25,"000000010010001000001110000010000000"],"6,-3":[26,"000000010100011000011100001000000000"],"-6,-1.5":[27,"000000010100001010001010001000000000"],"-4.5,-1.5":[28,"000000000100000010000100000110000000"],"-3,-1.5":[29,"000000000110001000001100011110000000"],"-1.5,-1.5":[30,"000000001000001000000010001010000000"],"0,-1.5":[31,"000000001010001110010110000100000000"],"1.5,-1.5":[32,"000000010010011100011000011110000000"],"3,-1.5":[33,"000000011110000000011000010110000000"],"4.5,-1.5":[34,"000000000000010000010100011100000000"],"6,-1.5":[35,"000000000000010010000100010010000000"],"-6,0":[36,"000000000010010000001110001010000000"],"-4.5,0":[37,"000000000000001000011110011110000000"],"-3,0":[38,"000000000000011010011110001100000000"],"-1.5,0":[39,"000000000010011000001010010100000000"],"0,0":[40,"000000000010001110000010010000000000"],"1.5,0":[41,"000000000100010100000100010000000000"],"3,0":[42,"000000000110000100010000011000000000"],"4.5,0":[43,"000000000110010000010110000100000000"],"6,0":[44,"000000000100001000011100010000000000"],"-6,1.5":[45,"000000000100011100011100010110000000"],"-4.5,1.5":[46,"000000000100011010000110011110000000"],"-3,1.5":[47,"000000001000010110001100001000000000"],"-1.5,1.5":[48,"000000001010000000000100011100000000"],"0,1.5":[49,"000000001010000000000010000110000000"],"1.5,1.5":[50,"000000001010000010010010001000000000"],"3,1.5":[51,"000000001010001010001100010000000000"],"4.5,1.5":[52,"000000001010011010001000000010000000"],"6,1.5":[53,"000000001010011110010010001110000000"],"-6,3":[54,"000000001100010000000000000010000000"],"-4.5,3":[55,"000000001100010000001100001110000000"],"-3,3":[56,"000000001100000010000100001000000000"],"-1.5,3":[57,"000000001100000010011100010010000000"],"0,3":[58,"000000001100010110000010000100000000"],"1.5,3":[59,"000000001100011110011100001010000000"],"3,3":[60,"000000001100001110011010011110000000"],"4.5,3":[61,"000000001110011100000010010110000000"],"6,3":[62,"000000010000000000010100000000000000"],"-6,4.5":[63,"000000010000000110001000001000000000"],"-4.5,4.5":[64,"000000010000010110010100000100000000"],"-3,4.5":[65,"000000010010000110001110010100000000"],"-1.5,4.5":[66,"000000010000001000001100011000000000"],"0,4.5":[67,"000000010000001010000100010100000000"],"1.5,4.5":[68,"000000010000001010010010011000000000"],"3,4.5":[69,"000000010010011000010000010010000000"],"4.5,4.5":[70,"000000010010011110010100000010000000"],"6,4.5":[71,"000000010110010110001110011000000000"],"-6,6":[72,"000000010110011000000000001000000000"],"-4.5,6":[73,"000000010110001100001010010110000000"],"-3,6":[74,"000000010110011110011000010000000000"],"-1.5,6":[75,"000000010110001110010100010110000000"],"0,6":[76,"000000011000010100000010011110000000"],"1.5,6":[77,"000000011000010010001100000100000000"],"3,6":[78,"000000011010010010001010010000000000"],"4.5,6":[79,"000000011010000110011010001010000000"],"6,6":[80,"000000011000011000010010010000000000"]};
-let pending=false;
-const px=x=>260+36*x, py=y=>260-36*y;
-function tag(name,attrs,text){
- const e=document.createElementNS('http://www.w3.org/2000/svg',name);
- for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
- if(text!==undefined)e.textContent=text;
- $('map').append(e);return e;
-}
-function draw(s){
- $('map').replaceChildren();$('groups').replaceChildren();$('results').replaceChildren();
- tag('path',{d:'M24 260h479 M260 496V20',stroke:'#9aabb2',fill:'none'});
- for(const [x,y,t] of [[266,277,'0'],[477,250,'x, м'],[268,20,'y, м'],[px(-6),278,'−6'],[px(6),278,'6'],[266,py(6),'6'],[266,py(-6),'−6']])tag('text',{x,y,fill:'#415560','font-size':12},t);
- for(const [size,x,y] of s.markers){
-  const entry=arucoPatterns[`${x},${y}`];
-  const w=36*size, cell=w/6, left=px(x)-w/2, top=py(y)-w/2;
-  if(!entry){tag('rect',{x:left,y:top,width:w,height:w,fill:'#c8d2d6'});continue;}
-  const [id,bits]=entry;
-  const g=tag('g',{'shape-rendering':'crispEdges'});
-  function square(x,y,width,height,fill){
-   const e=document.createElementNS('http://www.w3.org/2000/svg','rect');
-   for(const [k,v] of Object.entries({x,y,width,height,fill}))e.setAttribute(k,v);
-   g.append(e);
-  }
-  square(left-cell,top-cell,w+2*cell,w+2*cell,'white');
-  square(left,top,w,w,'#111');
-  for(let k=0;k<36;k++)if(bits[k]==='1')square(left+(k%6)*cell,top+Math.floor(k/6)*cell,cell,cell,'white');
-  const tip=document.createElementNS('http://www.w3.org/2000/svg','title');
-  tip.textContent=`ArUco ID ${id} · x=${x} м, y=${y} м`;g.append(tip);
- }
- for(const [x1,y1,x2,y2] of s.wires)tag('line',{x1:px(x1),y1:py(y1),x2:px(x2),y2:py(y2),stroke:'#697d85','stroke-width':1.7});
+  const byId = id => document.getElementById(id);
+  const px = x => 250 + 36 * x;
+  const py = y => 250 - 36 * y;
+  const colors = {
+    black: {fill: '#292b2a', name: 'чёрный', state: 'Исправен'},
+    brown: {fill: '#90542f', name: 'коричневый', state: 'Износ'},
+    red:   {fill: '#b53a34', name: 'красный', state: 'Дефект'}
+  };
+  const buttons = ['start', 'stop', 'kill'].map(byId);
+  let markersReady = false;
+  let sending = false;
+  let previousDrawing;
 
- const groups=new Map();
- for(const row of s.rows){
-  if(!groups.has(row.tower))groups.set(row.tower,[]);
-  groups.get(row.tower).push(row);
-  const tr=$('results').insertRow();
-  for(const val of [row.tower,row.x.toFixed(2),row.y.toFixed(2),row.position,names[row.color],row.state])tr.insertCell().textContent=val;
-  const dot=document.createElement('i');dot.style.background=colors[row.color];tr.cells[4].prepend(dot);
- }
- for(const [id,rows] of groups){
-  const x=px(rows[0].x),y=py(rows[0].y);
-  tag('circle',{cx:x,cy:y,r:6,fill:'#166d85',stroke:'white','stroke-width':1.5});
-  tag('text',{x:x+8,y:y-9,'font-size':14,'font-weight':700,fill:'#13475a',stroke:'white','paint-order':'stroke','stroke-width':3},'О'+id);
-  const p=document.createElement('p');p.append('Опора '+id+' · ');
-  for(const r of rows){
-   const el=document.createElement('span');el.className='slot';
-   const dot=document.createElement('i');dot.style.background=colors[r.color];el.append(dot,'№'+r.position+' '+r.state);p.append(el);
+  function svg(parent, name, attributes, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    parent.append(node);
+    return node;
   }
-  $('groups').append(p);
- }
-}
-async function refresh(){
- try{const r=await fetch('/state',{cache:'no-store'});if(!r.ok)throw Error();const s=await r.json();
- $('status').textContent=s.status;$('start').disabled=s.busy||s.air||pending;$('stop').disabled=$('kill').disabled=!(s.busy||s.air)||pending;
- $('count').textContent=s.rows.length;draw(s);
- }catch(e){$('status').textContent='Нет связи с приложением';$('start').disabled=true;}
-}
-for(const cmd of ['start','stop','kill'])$(cmd).onclick=async()=>{
- pending=true;$(cmd).disabled=true;
- try{await fetch('/'+cmd,{method:'POST'});}finally{pending=false;await refresh();}
-};
-async function poll(){await refresh();setTimeout(poll,500);}poll();
-</script></html>
+
+  for (const {fill, state} of Object.values(colors)) {
+    const label = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.style.backgroundColor = fill;
+    label.append(dot, state);
+    byId('legend').append(label);
+  }
+
+  function drawMarkers(markers) {
+    const layer = byId('markers');
+    layer.replaceChildren();
+    for (const {id, x, y, size, bits} of markers) {
+      const width = 36 * size;
+      const group = svg(layer, 'g', {
+        transform: 'translate(' + (px(x) - width / 2) + ' ' + (py(y) - width / 2) + ') scale(' + width / 6 + ')'
+      });
+      svg(group, 'title', {}, 'ArUco ' + id + ' (' + x + ', ' + y + ')');
+      svg(group, 'rect', {width: 6, height: 6, fill: '#68756d'});
+      let cells = '';
+      for (let i = 0; i < bits.length; i++) {
+        if (bits[i] === '1') cells += 'M' + i % 6 + ' ' + Math.floor(i / 6) + 'h1v1h-1z';
+      }
+      svg(group, 'path', {d: cells, fill: 'white'});
+    }
+  }
+
+  function drawResults({rows, wires}) {
+    const lines = byId('wires'), towers = byId('towers'), results = byId('results');
+    lines.replaceChildren();
+    towers.replaceChildren();
+    results.replaceChildren();
+    for (const [x1, y1, x2, y2] of wires) {
+      svg(lines, 'line', {x1: px(x1), y1: py(y1), x2: px(x2), y2: py(y2), stroke: '#627d6e', 'stroke-width': 2});
+    }
+    const seen = new Set();
+    const slots = [[9, -9], [-9, -9], [-9, 9], [9, 9]];
+    for (const row of rows) {
+      const {tower, position, color, state} = row;
+      const x = px(row.x), y = py(row.y);
+      if (!seen.has(tower)) {
+        svg(towers, 'circle', {cx: x, cy: y, r: 3, fill: '#284b3c'});
+        svg(towers, 'text', {x: x + 17, y: y + 4, class: 'tower'}, 'О' + tower);
+        seen.add(tower);
+      }
+      const [dx, dy] = slots[position - 1];
+      const slot = svg(towers, 'g', {});
+      svg(slot, 'title', {}, 'Опора ' + tower + ', №' + position + ' — ' + state);
+      svg(slot, 'circle', {cx: x + dx, cy: y + dy, r: 7, fill: colors[color].fill});
+      svg(slot, 'text', {x: x + dx, y: y + dy + 3.5, class: 'number'}, position);
+      const tr = results.insertRow();
+      for (const value of [tower, row.x.toFixed(2), row.y.toFixed(2), position, colors[color].name, state]) {
+        tr.insertCell().textContent = value;
+      }
+    }
+    if (!rows.length) {
+      const cell = results.insertRow().insertCell();
+      cell.colSpan = 6;
+      cell.className = 'empty';
+      cell.textContent = 'Пока нет наблюдений';
+    }
+    byId('count').textContent = rows.length + ' из 12';
+  }
+
+  async function getJSON(url) {
+    const response = await fetch(url, {cache: 'no-store'});
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+
+  async function refresh() {
+    try {
+      if (!markersReady) {
+        drawMarkers(await getJSON('/markers'));
+        markersReady = true;
+      }
+      const state = await getJSON('/state');
+      if (sending) return;
+      byId('status').textContent = state.status;
+      buttons[0].disabled = state.busy || state.air;
+      buttons[1].disabled = buttons[2].disabled = !(state.busy || state.air);
+      const drawing = JSON.stringify([state.rows, state.wires]);
+      if (drawing !== previousDrawing) drawResults(state);
+      previousDrawing = drawing;
+    } catch {
+      byId('status').textContent = 'Нет связи с приложением';
+      buttons.forEach(button => button.disabled = true);
+    }
+  }
+
+  buttons.forEach(button => button.onclick = async () => {
+    if (sending) return;
+    sending = true;
+    buttons.forEach(item => item.disabled = true);
+    try {
+      const reply = await fetch('/' + button.id, {method: 'POST'});
+      if (!reply.ok) throw Error();
+    } catch {
+      byId('status').textContent = 'Команда не принята';
+    } finally {
+      sending = false;
+    }
+  });
+
+  async function poll() {
+    await refresh();
+    setTimeout(poll, 500);
+  }
+  poll();
+</script>
+</body>
+</html>
