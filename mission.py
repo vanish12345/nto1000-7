@@ -18,7 +18,7 @@ from cv_bridge import CvBridge
 from drone import FRAME, Drone, seconds
 from gazebo_pose import require_simulator
 from marker_map import read_markers
-from vision import SLOTS, Survey, project
+from vision import Survey, project
 
 HEIGHT = 2.05
 
@@ -107,202 +107,51 @@ class Mission:
             time.sleep(0.10)
         raise RuntimeError("Коптер не достиг точки")
 
-    def camera_view(self, eye, target):
-        heading = math.atan2(target[1] - eye[1], target[0] - eye[0])
-        c, s = math.cos(heading), math.sin(heading)
-        yaw = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-        offset, axes = self.front_mount
-        camera = (np.array([*eye, HEIGHT]) + yaw @ offset, yaw @ axes)
-        return heading, camera
-
-    def viewpoints(self, xy, n, sign=False):
-        right = np.array([-n[1], n[0]])
-        if sign:
-            center = xy + .2505 * n
-            points = [[*(center + side * right), z]
-                      for side in (-.10, .10) for z in (.50, .70)]
-        else:
-            points = [[*(xy + dx * right), z + dz]
-                      for dx, z in SLOTS for dz in (-.075, .075)]
-        candidates = []
-        for face in ((1,) if sign else (1, -1)):
-            for angle in (30, -30, 50, -50, 65, -65, 0, 75, -75):
-                a = math.radians(angle)
-                direction = face * math.cos(a) * n + math.sin(a) * right
-                for distance in (2.0, 2.6, 3.2, 3.8, 4.5, 5.0):
-                    eye = np.clip(xy + distance * direction, -6.0, 6.0)
-                    delta = eye - xy
-                    d = np.linalg.norm(delta)
-                    if not 1.0 < d < 5.6:
-                        continue
-                    if sign and delta @ n < .45:
-                        continue
-                    if not sign and abs(delta @ n) < .42 * d:
-                        continue
-                    heading, camera = self.camera_view(eye, xy)
-                    pixels, depths = project(points, camera, self.front_K)
-                    if min(depths) <= .5:
-                        continue
-                    if (np.any(pixels < 10) or
-                            np.any(pixels > np.array(self.front_size) - 10)):
-                        continue
-                    if sign:
-                        width = min(np.linalg.norm(pixels[2] - pixels[0]),
-                                    np.linalg.norm(pixels[3] - pixels[1]))
-                        if width < 6:
-                            continue
-                        quality = min(width, 20) / 5
-                    else:
-                        quality = 4.0 / d
-                    # A diagonal view separates the projections of the towers.
-                    quality += abs(delta @ right) / d
-                    candidates.append((eye, heading, quality))
-        return candidates
-
-    @staticmethod
-    def new_view(eye, heading, visited):
-        return all(np.linalg.norm(eye - old) > .55 or
-                   abs(math.atan2(math.sin(heading - yaw), math.cos(heading - yaw))) > .45
-                   for old, yaw in visited)
-
-    def search_line(self, visited):
-        # The measured direction is only a hint for choosing the next camera
-        # position. It never changes or creates a detected tower.
-        targets_seen = []
-        for _ in range(12):
-            known = self.survey.towers
-            if not known or len(known) >= 3:
-                return
-            anchor = max(known, key=lambda t: len(t['samples']))
-            center = anchor['xy']
-            n = anchor['n'].copy()
-            if len(known) == 2:
-                axis = known[1]['xy'] - known[0]['xy']
-                if np.linalg.norm(axis) > .70:
-                    axis /= np.linalg.norm(axis)
-                    n = axis if axis @ n >= 0 else -axis
-            current = self.drone.position()[:2]
-            best = None
-            for step in np.arange(-10., 10.1, .75):
-                xy = center + step * n
-                if np.any(abs(xy) > 5.95):
-                    continue
-                if any(np.linalg.norm(t['xy'] - xy) < .75 for t in known):
-                    continue
-                if any(np.linalg.norm(xy - p) < .65 for p in targets_seen):
-                    continue
-                for eye, heading, quality in self.viewpoints(xy, n, sign=True):
-                    if not self.new_view(eye, heading, visited):
-                        continue
-                    delta = eye - xy
-                    direction = delta / np.linalg.norm(delta)
-                    obstruction = 0.
-                    for other in known:
-                        v = other['xy'] - xy
-                        along = v @ direction
-                        if .25 < along < np.linalg.norm(delta):
-                            obstruction += max(0., .65 - np.linalg.norm(v - along * direction)) * 3
-                    score = quality - obstruction - .25 * np.linalg.norm(eye - current)
-                    if best is None or score > best[0]:
-                        best = (score, xy, eye, heading)
-            if best is None:
-                return
-            _, xy, eye, heading = best
-            targets_seen.append(xy)
-            visited.append((eye, heading))
-            self.status = 'Поиск недостающих опор ({}/3)'.format(len(known))
-            self.navigate_wait(*eye, HEIGHT, heading)
-
     def scan(self):
-        cm, self.front_K, self.front_mount = self.drone.camera('front', 'base_link')
-        self.front_size = (cm.width, cm.height)
-        # Coarse search, followed by extra points only if the line was not found.
-        grid = [(0., 0.)] + [(x, y) for y in (-5.7, 0., 5.7)
-                              for x in (-5.7, 0., 5.7) if (x, y) != (0., 0.)]
-        grid += [(x, y) for y in (-3., 0., 3.) for x in (-3., 0., 3.) if (x, y) != (0., 0.)]
-        grid += [(x, y) for x in (-5.7, 5.7) for y in (-3., 3.)]
-        grid += [(x, y) for y in (-5.7, 5.7) for x in (-3., 3.)]
-        visited = []
-        directed_count = 0
-        last_count = 0
-        while grid:
-            current = self.drone.position()
-            eye = np.array(grid.pop(min(range(len(grid)), key=lambda i: np.linalg.norm(current[:2] - grid[i]))))
+        grid = [(0, 0)] + [
+            (x, y)
+            for row, y in enumerate((-5.7, 0.0, 5.7))
+            for x in ((-5.7, 0.0, 5.7) if row % 2 == 0 else (5.7, 0.0, -5.7))
+            if (x, y) != (0, 0)
+        ]
+        grid.extend((x, y) for y in (-3.0, 3.0) for x in (-3.0, 3.0))
+        # Дополнительные точки нужны только если обычный поиск не нашёл три опоры.
+        grid.extend((x, y) for y in (-5.7, -3.0, 0.0, 3.0, 5.7)
+                    for x in (-5.7, -3.0, 0.0, 3.0, 5.7) if (x, y) not in grid)
+        for x, y in grid:
             for k in range(8):
-                heading = current[3] + k * math.pi / 4
-                if not self.new_view(eye, heading, visited):
-                    continue
-                visited.append((eye, heading))
-                self.navigate_wait(*eye, HEIGHT, heading)
-                if len(self.survey.towers) >= 3:
-                    return self.survey.towers
-                count = len(self.survey.towers)
-                if count > last_count and directed_count < 3:
-                    directed_count += 1
-                    last_count = count
-                    self.search_line(visited)
-                    if len(self.survey.towers) >= 3:
-                        return self.survey.towers
-                    last_count = len(self.survey.towers)
-                    # The directed search moved away; resume at the nearest
-                    # grid point rather than flying back for every heading.
-                    grid.append(tuple(eye))
-                    break
-        return self.survey.towers
-
-    def complete(self, tower):
-        return sum(r['tower'] == tower['id'] for r in self.survey.records()) == 4
+                self.navigate_wait(x, y, HEIGHT, k * math.pi / 4)
+                good = [t for t in self.survey.towers if len(t["samples"]) >= 2]
+                if len(good) == 3:
+                    return good
+        return [t for t in self.survey.towers if len(t["samples"]) >= 2]
 
     def inspect(self, towers):
-        inspected = set()
-        while True:
-            remaining = [t for t in towers if t['id'] not in inspected and not self.complete(t)]
-            if not remaining:
-                return
-            current = self.drone.position()[:2]
-            tower = min(remaining, key=lambda t: np.linalg.norm(t['xy'] - current))
-            inspected.add(tower['id'])
-            self.status = 'Осмотр опоры ' + str(tower['id'])
-            views = self.viewpoints(tower['xy'], tower['n'])
-            visited = []
-            # Stay at a useful view long enough for several fresh frames.
-            # Change viewpoint only when some of the four slots are missing.
-            for _ in range(5):
-                if self.complete(tower):
-                    break
-                current = self.drone.position()[:2]
-                choices = [(eye, heading, quality) for eye, heading, quality in views
-                           if all(np.linalg.norm(eye - old) > 1.0 for old, _ in visited)]
-                if not choices:
-                    break
-                def rank(view):
-                    eye, _, quality = view
-                    # Avoid repeating the same viewing direction and looking
-                    # through the other towers on the line.
-                    delta = eye - tower['xy']
-                    direction = delta / np.linalg.norm(delta)
-                    overlap = 0.0
-                    for other in towers:
-                        if other is tower:
-                            continue
-                        v = other['xy'] - tower['xy']
-                        along = v @ direction
-                        if 0 < along < np.linalg.norm(delta):
-                            lateral = np.linalg.norm(v - along * direction)
-                            overlap += max(0., .8 - lateral) * 2
-                    if visited:
-                        diversity = min(1. - direction @ ((old - tower['xy']) / np.linalg.norm(old - tower['xy']))
-                                        for old, _ in visited)
-                    else:
-                        diversity = 0.
-                    return quality - overlap + diversity - .18 * np.linalg.norm(eye - current)
-                eye, heading, _ = max(choices, key=rank)
-                visited.append((eye, heading))
+        if not towers:
+            return
+        n = np.mean([t["n"] for t in towers], axis=0)
+        for tower in sorted(towers, key=lambda t: -np.dot(t["xy"], n)):
+            if sum(r["tower"] == tower["id"] for r in self.survey.records()) == 4:
+                continue
+            self.status = "Осмотр опоры " + str(tower["id"])
+            xy = tower["xy"].copy()
+            front = tower["n"]
+            right = np.array([-front[1], front[0]])
+            cm, K, _ = self.drone.camera("front", FRAME)
+            back = max(2.9, (HEIGHT - 0.50) * K[1, 1] / max(1.0, cm.height - K[1, 2] - 15))
+            views = []
+            for face in (1, -1):
+                for side in (0.45, -0.45, 0.8, -0.8, 0):
+                    eye = xy + back * (face * front + side * right)
+                    if np.all(abs(eye) <= 6.05):
+                        views.append(eye)
+            if not views:
+                views = [np.clip(xy + 3 * front, -5.95, 5.95), np.clip(xy - 3 * front, -5.95, 5.95)]
+            for eye in views:
+                heading = math.atan2(xy[1] - eye[1], xy[0] - eye[0])
                 self.navigate_wait(*eye, HEIGHT, heading)
-                end = time.monotonic() + 1.8
-                while not self.complete(tower) and time.monotonic() < end:
-                    self.sample()
-                    time.sleep(.10)
+                if sum(r["tower"] == tower["id"] for r in self.survey.records()) == 4:
+                    break
 
     def finish_landing(self):
         end = time.monotonic() + 45
@@ -367,8 +216,7 @@ class Mission:
             self.wait_for_cameras()
             home = self.takeoff()
             self.status = "Поиск трёх опор"
-            towers = self.scan()
-            self.inspect(towers)
+            self.inspect(self.scan())
             self.status = "Возврат на старт"
             self.navigate_wait(*home, HEIGHT, 0.0)
             with self.lock:

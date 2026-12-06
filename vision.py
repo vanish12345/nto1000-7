@@ -96,70 +96,41 @@ def masks(bgr):
 
 class Survey:
     def __init__(self):
-        self.towers = []
-        self.pending = []
-        self.frame = 0
+        self.towers=[]
 
-    @staticmethod
-    def update(tower, xy, n, frame):
-        # One observation per fresh camera frame, even if the mask splits.
-        if tower['last_frame'] == frame:
-            return
-        tower['last_frame'] = frame
-        tower['samples'] = (tower['samples'] + [(xy.copy(), n.copy())])[-30:]
-        pts, dirs = zip(*tower['samples'])
-        tower['xy'] = np.median(pts, axis=0)
-        direction = np.mean(dirs, axis=0)
-        tower['n'] = direction / np.linalg.norm(direction)
-
-    def add_sign(self, xy, n):
-        if not np.all(np.isfinite(xy)) or not np.all(np.isfinite(n)) or np.any(abs(xy) > 6.05):
-            return
-        # First match the location of a registered tower, regardless of the
-        # measured sign angle. An inconsistent angle is not a new tower.
-        nearby = [t for t in self.towers if np.linalg.norm(t['xy'] - xy) < .70]
-        if nearby:
-            tower = min(nearby, key=lambda t: np.linalg.norm(t['xy'] - xy))
-            if tower['n'] @ n > .65:
-                self.update(tower, xy, n, self.frame)
-            return
-        if len(self.towers) >= 3:
-            return
-        matches = [t for t in self.pending if np.linalg.norm(t['xy'] - xy) < .55
-                   and t['n'] @ n > .65]
-        if matches:
-            tower = min(matches, key=lambda t: np.linalg.norm(t['xy'] - xy))
-        else:
-            tower = {'xy': xy.copy(), 'n': n.copy(), 'samples': [], 'last_frame': -1}
-            self.pending.append(tower)
-        self.update(tower, xy, n, self.frame)
-        # A provisional detection does not occupy an ID. Confirm each tower
-        # independently; never wait for the other towers or fit a common line.
-        if len(tower['samples']) < 3:
-            return
-        if max(np.linalg.norm(p - tower['xy']) for p, _ in tower['samples']) > .30:
-            return
-        if any(np.linalg.norm(t['xy'] - tower['xy']) < .70 for t in self.towers):
-            return
-        tower['id'] = len(self.towers) + 1
-        tower['votes'] = [Counter() for _ in SLOTS]
-        self.towers.append(tower)
-        self.pending = [t for t in self.pending
-                        if t is not tower and np.linalg.norm(t['xy'] - tower['xy']) >= .70]
-
-    def observe(self, bgr, camera, K):
-        self.frame += 1
-        self.pending = [t for t in self.pending if self.frame - t['last_frame'] <= 60]
-        blue, colors = masks(bgr)
+    def observe(self,bgr,camera,K):
+        blue,colors=masks(bgr)
         for quad in corners(blue):
-            found = read_sign(quad, camera, K)
-            if found is not None:
-                self.add_sign(*found)
-        # Vote on the current image immediately, not on a stored batch.
-        self.vote(colors, camera, K, bgr.shape[:2])
+            found=read_sign(quad,camera,K)
+            if found is None:
+                continue
+            xy,n=found
+            if np.any(abs(xy)>6.05):
+                continue
+            # Соседние реальные опоры разделены минимум одним метром.
+            tower=min(self.towers, key=lambda t: np.linalg.norm(t['xy']-xy), default=None)
+            if tower is not None and np.linalg.norm(tower['xy']-xy)>=.65:
+                tower=None
+            if tower is None:
+                if len(self.towers)>=3:
+                    # Неподтверждённая табличка не должна занимать место третьей опоры.
+                    tower=next((t for t in self.towers if len(t['samples'])<2),None)
+                    if tower is None:
+                        continue
+                    tower.update(xy=xy,n=n,samples=[],votes=[Counter() for _ in SLOTS])
+                else:
+                    tower={'id':len(self.towers)+1,'xy':xy,'n':n,'samples':[],
+                           'votes':[Counter() for _ in SLOTS]}
+                    self.towers.append(tower)
+            if np.dot(tower['n'],n)<.4:
+                continue
+            tower['samples']=(tower['samples']+[(xy,n)])[-30:]
+            pts,dirs=zip(*tower['samples'])
+            tower['xy']=np.median(pts,axis=0)
+            n=np.mean(dirs,axis=0)
+            tower['n']=n/np.linalg.norm(n)
 
-    def vote(self, colors, camera, K, shape):
-        h,w=shape
+        h,w=bgr.shape[:2]
         candidates=[]
         for t in self.towers:
             xy,n=t['xy'],t['n']
