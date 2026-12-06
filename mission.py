@@ -165,66 +165,34 @@ class Mission:
                    abs(math.atan2(math.sin(heading - yaw), math.cos(heading - yaw))) > .45
                    for old, yaw in visited)
 
-    def line_ready(self):
-        if len(self.survey.best_towers()) == 3:
-            return True
-        # A third plate near the map boundary may have only one viable
-        # viewpoint. Accept it only with stable measurements and two other
-        # independently confirmed towers on the same line.
-        group = self.survey.best_towers(independent=False)
-        return (len(group) == 3 and sum(len(t['views']) >= 2 for t in group) >= 2
-                and all(len(t['samples']) >= 3 and
-                        np.median([np.linalg.norm(p - t['xy']) for p, _ in t['samples']]) < .16
-                        for t in group))
-
     def search_line(self, visited):
-        # Once a plate is visible, search along its measured normal rather
-        # than continuing full circles around every grid point.
+        # The measured direction is only a hint for choosing the next camera
+        # position. It never changes or creates a detected tower.
         targets_seen = []
-        for _ in range(20):
-            if self.line_ready():
+        for _ in range(12):
+            known = self.survey.towers
+            if not known or len(known) >= 3:
                 return
-            known = self.survey.best_towers(independent=False)
-            if not known:
-                return
-            n = np.mean([t['n'] for t in known], axis=0)
-            n /= np.linalg.norm(n)
-            if len(known) > 1:
-                ends = sorted(known, key=lambda t: t['xy'] @ n)
-                n = ends[-1]['xy'] - ends[0]['xy']
-                n /= np.linalg.norm(n)
-            center = np.mean([t['xy'] for t in known], axis=0)
-            targets = [(t['xy'], t) for t in known if len(t['views']) < 2]
-            # Include the ends of the usable line segment, where an outward
-            # facing plate may be visible only from a small region of the map.
-            right = np.array([-n[1], n[0]])
-            bound = 6.0 - .305 * abs(n) - .655 * abs(right)
-            lo, hi = -10.4, 10.4
-            for i in range(2):
-                if abs(n[i]) > 1e-6:
-                    a, b = sorted(((-bound[i] - center[i]) / n[i], (bound[i] - center[i]) / n[i]))
-                    lo, hi = max(lo, a), min(hi, b)
-            if lo <= hi:
-                for step in np.linspace(lo, hi, max(2, int(math.ceil((hi - lo) / .75)) + 1)):
-                    xy = center + step * n
-                    if len(known) == 2:
-                        along = sorted([step] + [(t['xy'] - center) @ n for t in known])
-                        if along[-1] - along[0] < 4.65 or along[-1] - along[0] > 10.4 or min(np.diff(along)) < .80:
-                            continue
-                    targets.append((xy, None))
+            anchor = max(known, key=lambda t: len(t['samples']))
+            center = anchor['xy']
+            n = anchor['n'].copy()
+            if len(known) == 2:
+                axis = known[1]['xy'] - known[0]['xy']
+                if np.linalg.norm(axis) > .70:
+                    axis /= np.linalg.norm(axis)
+                    n = axis if axis @ n >= 0 else -axis
             current = self.drone.position()[:2]
             best = None
-            for xy, track in targets:
+            for step in np.arange(-10., 10.1, .75):
+                xy = center + step * n
                 if np.any(abs(xy) > 5.95):
                     continue
-                if track is None and any(np.linalg.norm(t['xy'] - xy) < .85 for t in known):
+                if any(np.linalg.norm(t['xy'] - xy) < .75 for t in known):
                     continue
-                if sum(np.linalg.norm(xy - p) < .65 for p in targets_seen) >= (2 if track is not None else 1):
+                if any(np.linalg.norm(xy - p) < .65 for p in targets_seen):
                     continue
                 for eye, heading, quality in self.viewpoints(xy, n, sign=True):
                     if not self.new_view(eye, heading, visited):
-                        continue
-                    if track is not None and any(np.linalg.norm(eye - g['eye']) < .65 for g in track['views']):
                         continue
                     delta = eye - xy
                     direction = delta / np.linalg.norm(delta)
@@ -235,8 +203,6 @@ class Mission:
                         if .25 < along < np.linalg.norm(delta):
                             obstruction += max(0., .65 - np.linalg.norm(v - along * direction)) * 3
                     score = quality - obstruction - .25 * np.linalg.norm(eye - current)
-                    if track is not None:
-                        score += 1.5
                     if best is None or score > best[0]:
                         best = (score, xy, eye, heading)
             if best is None:
@@ -268,29 +234,34 @@ class Mission:
                     continue
                 visited.append((eye, heading))
                 self.navigate_wait(*eye, HEIGHT, heading)
-                if self.line_ready():
-                    return self.survey.finalize()
-                count = len(self.survey.best_towers(independent=False))
+                if len(self.survey.towers) >= 3:
+                    return self.survey.towers
+                count = len(self.survey.towers)
                 if count > last_count and directed_count < 3:
                     directed_count += 1
                     last_count = count
                     self.search_line(visited)
-                    if self.line_ready():
-                        return self.survey.finalize()
-                    last_count = len(self.survey.best_towers(independent=False))
+                    if len(self.survey.towers) >= 3:
+                        return self.survey.towers
+                    last_count = len(self.survey.towers)
                     # The directed search moved away; resume at the nearest
                     # grid point rather than flying back for every heading.
                     grid.append(tuple(eye))
                     break
-        return self.survey.finalize()
+        return self.survey.towers
 
     def complete(self, tower):
         return sum(r['tower'] == tower['id'] for r in self.survey.records()) == 4
 
     def inspect(self, towers):
-        for tower in towers:
-            if self.complete(tower):
-                continue
+        inspected = set()
+        while True:
+            remaining = [t for t in towers if t['id'] not in inspected and not self.complete(t)]
+            if not remaining:
+                return
+            current = self.drone.position()[:2]
+            tower = min(remaining, key=lambda t: np.linalg.norm(t['xy'] - current))
+            inspected.add(tower['id'])
             self.status = 'Осмотр опоры ' + str(tower['id'])
             views = self.viewpoints(tower['xy'], tower['n'])
             visited = []
@@ -397,8 +368,6 @@ class Mission:
             home = self.takeoff()
             self.status = "Поиск трёх опор"
             towers = self.scan()
-            self.last = self.survey.records()
-            self.drone.publish(self.last)
             self.inspect(towers)
             self.status = "Возврат на старт"
             self.navigate_wait(*home, HEIGHT, 0.0)
